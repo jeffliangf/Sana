@@ -6,6 +6,14 @@ adapter** service: SMD-H3 E since 2026-11-21, the four-step FastH3 adapter befor
 the launchers in this directory. It does not use the separate SGLang deployment
 instructions at the repository root.
 
+**State on 2026-12-03, 23:06 UTC.** The 12 Ref2VA workers run **`sol_bsa` attention** at the user's request
+(Slurm 137–142, record `deployment/ref2va-solbsa-20261203/`). Nodes, ports, release and every other setting are
+unchanged ([Ref2VA workers](#ref2va-workers)).
+- The dense workers they replace had run outside Slurm since the NODE_FAILs below. The pool excluded them first,
+  then a SIGTERM to each node's `serve_node.py` stopped them.
+- On the 200-request Ref2VA eval, against the dense renders of the same exact requests: 0.63x the time, judged
+  equal, but a different video for the same seed ([A/B report](evals/ref2va-solbsa-vs-dense-20261203/README.md)).
+
 **State on 2026-12-03.** Worker disks are cleaned automatically every day at 03:30 UTC, and uploaded inputs are
 now deleted instead of moved ([Capacity](#capacity-retention-and-incident-response)). Slurm marked all six worker
 jobs (110-115) NODE_FAIL on 12-01/02; the workers kept serving, but Slurm lists the nodes as idle.
@@ -1007,6 +1015,21 @@ were reminded of the parity result above and chose to admit them. The record is 
     in x264 GOPs, with audio bit-identical and frames after keyframes identical.
   - Two-GPU Ref2VA workers on H200 were not run. By estimate, unsharded ones would not fit video references, and
     sharded ones would take about twice as long per video.
+- **Attention since 2026-12-03: `sol_bsa`** (Slurm 137–142, record `deployment/ref2va-solbsa-20261203/`). The
+  launcher is the dense one with only `H3_ATTENTION_BACKEND=sol_bsa` changed.
+  - **How it works.** Sol routes and the cuDNN BSA kernel computes.
+    - Text and audio rows stay exact (sink `text_audio`).
+    - Reference and target visual rows are routed sparsely from the first step and layer: 400 sparse and 0
+      dense calls per rank per request.
+    - Ulysses moves QKV as INT8 and outputs as FP8.
+  - **Eval-200 A/B**, against the dense renders of the same exact requests at seed 42
+    ([A/B report](evals/ref2va-solbsa-vs-dense-20261203/README.md)):
+    - Speed: 0.63x the time (median 102 s vs 162 s; 0.56x for 15 s requests without a video reference).
+    - Quality: two Gemini judges scored it equal (pooled 50.5% [45.1, 56.0]).
+    - A different video for the same seed: median PSNR 19 dB, where dense on H200 vs H100 was >= 36 dB. Do not
+      mix backends within one RL run or eval.
+  - **Back to dense, per node:** exclude, wait for `queued` 0, `scancel`, resubmit with
+    `launch-ref2va.sh 18090 4 1`, validate, admit.
 - **Launch.** Record `deployment/unified-ref2va-20261128/` on the gateway host:
   - `stage_ref2va_node.py` builds the node's Ref2VA checkpoint root (`/var/tmp/jeff-sol-h3/sol-h3-checkpoints-ref2va`):
     `transformer_ref` from the Hub at MiniMax-H3 42ed227e and the pinned adapter, both checked against
@@ -1020,6 +1043,10 @@ were reminded of the parity result above and chose to admit them. The record is 
     copied byte for byte.
   - Exclude the new origins before launch, validate them directly (`validate_ref2va_workers.py`), then
     `pool_edit.py admit`.
+  - The kit is also in this repo as byte-identical copies, both launchers and validators included:
+    [ref2va_workers/](ref2va_workers/README.md).
+  - Slurm can lose a running allocation at a NODE_FAIL while its workers keep serving. That kit's README says
+    how to check for this and recover.
 
 **Before 2026-11-28 (still launchable): a separate Ref2VA gateway on the GMI H100 nodes.** Ref2VA ran as its own
 deployment, so nothing about it could reach the T2V/I2V gateway, its workers or its callers.

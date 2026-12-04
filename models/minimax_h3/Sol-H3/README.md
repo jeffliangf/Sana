@@ -35,6 +35,11 @@ image-to-video with stereo audio at 24 fps, in either request form:
 - The SGLang MiniMax-H3 form: `t2va` or `fl2va`, six aspect ratios or the first
   frame's own, 124–345 frames.
 
+**State on 2026-12-03.** The six H200 nodes (002, 003, 005, 006, 023, 048) serve **`ref2va` only**: 12 four-GPU
+SMD Ref2VA workers (Slurm 137–142) with `sol_bsa` sparse attention since 23:06 UTC. `t2va` and `fl2va` get a 422
+until SMD-E workers return. The states below are history: [DEPLOYMENT.md](DEPLOYMENT.md) has the current details,
+and the [Ref2VA worker kit](ref2va_workers/README.md) has the launch and rollback steps.
+
 **State on 2026-11-23.** Since 2026-11-21, 20 two-GPU H200 workers serve **SMD-H3 E** on five nodes:
 `dc02-gpu-{002,003,005,006,023}.internal.bigbeargpu.cloud`, Slurm jobs 102, 103,
 104, 101 and 105, four workers per node on ports 18080–18083.
@@ -431,6 +436,7 @@ Evidence is in `/home/jeff/sol-h3-h200/deployment/` on the cluster unless noted.
 | 2026-11-28 | One gateway serves both checkpoints: `t2va`/`fl2va` on 8 SMD-E workers (002, 003; Slurm 102, 103) and `ref2va` on 8 four-GPU SMD Ref2VA workers (005, 006, 023, 048; Slurm 110–113; dense attention, weights sharded). The gateway routes by task and takes bodies of up to 128 MiB; the H100 SMD-E workers and the separate GMI Ref2VA gateway stopped. On the same requests the H200 Ref2VA workers render what the 4xH100 ones did (4 of 9 MP4s identical, the rest differ only in x264 GOPs) | `unified-ref2va-20261128/` |
 | 2026-11-30 | All six nodes on Ref2VA at the user's request: 12 four-GPU workers on 48 GPUs (Slurm 110–115). `t2va` and `fl2va` get a 422 until SMD-E workers return. Worker outputs cleaned; Ref2VA reference videos and audio moved to `worker-outputs/` | `unified-ref2va-20261128/` (README, 2026-11-30), `worker-output-cleanup-20261130T2153Z/` |
 | 2026-12-03 | Worker disks cleaned daily at 03:30 UTC (`h3-disk-cleanup.timer`); uploaded inputs are deleted instead of moved. The first run freed about 44 GB per node | `disk-cleanup/` ([disk_cleanup/](disk_cleanup/README.md)) |
+| 2026-12-03 | Ref2VA workers on `sol_bsa` attention (Slurm 137–142) at the user's request. They replace the dense workers, which had run outside Slurm since NODE_FAILs on 12-01/02. On the 200-request Ref2VA eval, against the dense renders of the same exact requests: 0.63x the time, judged equal (50.5% [45.1, 56.0]), but a different video for the same seed (median PSNR 19 dB) | `ref2va-solbsa-20261203/`, [A/B report](evals/ref2va-solbsa-vs-dense-20261203/README.md) |
 
 ## Validation
 
@@ -448,8 +454,10 @@ an upstream I2V training claim. Latency excludes checkpoint loading, warmup, and
 
 Kernel validation includes SM103 B300 through the SM100-family backend and the H200 SM90 T2V
 checks below. H200 first-frame I2V was validated on 2026-11-05 at 124–345 frames and every
-canvas shape, for function and memory but not output quality. H200 Ref2VA and the reachable
-SM120 paths remain unvalidated.
+canvas shape, for function and memory but not output quality. H200 Ref2VA with the SMD Ref2VA-8step
+adapter was compared on 2026-12-03, `sol_bsa` against dense on the 200-request Ref2VA eval: 0.63x the time,
+judged equal by two Gemini judges ([A/B report](evals/ref2va-solbsa-vs-dense-20261203/README.md)). The
+reachable SM120 paths remain unvalidated.
 
 ### T2V benchmarks
 
@@ -618,7 +626,7 @@ torchrun --standalone --nproc_per_node=8 infer.py \
   --output output.mp4 --warmup
 ```
 
-Ref2VA accepts image, video, and audio references. Audio cannot be the only reference. Use `sol_bsa` (default) or `dense` for this task. Reference images follow the adapter profile's `reference_image_short_edge` when it sets one (`smd-ref2va-8step`: 512, as SMD trained), otherwise the validated fast `match` profile; pass `--reference-image-resize-mode diffusers` only when official 2048-short-edge preprocessing parity is required.
+Ref2VA accepts image, video, and audio references. Audio cannot be the only reference. Use `sol_bsa` (default) or `dense` for this task; the H200 service has run `sol_bsa` since 2026-12-03 ([A/B report](evals/ref2va-solbsa-vs-dense-20261203/README.md)). Reference images follow the adapter profile's `reference_image_short_edge` when it sets one (`smd-ref2va-8step`: 512, as SMD trained), otherwise the validated fast `match` profile; pass `--reference-image-resize-mode diffusers` only when official 2048-short-edge preprocessing parity is required.
 
 Main options:
 

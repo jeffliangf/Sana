@@ -1,0 +1,10 @@
+{
+ "rows": 200,
+ "s42_problems": {},
+ "bo4_problems": {},
+ "s42_prompt_equals_h3_context_ir": 200,
+ "halves": {
+  "edit": 100,
+  "pai": 100
+ }
+}
