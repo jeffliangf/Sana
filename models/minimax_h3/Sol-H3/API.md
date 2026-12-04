@@ -2,7 +2,9 @@
 
 Text-to-video and first-frame image-to-video, with synchronized audio, from
 MiniMax H3-Base FL2VA with the eight-step SMD-H3 E adapter (the four-step FastH3
-adapter until 2026-11-21; see the [changelog](#changelog)). Callers submit a
+adapter until 2026-11-21; see the [changelog](#changelog)), and since 2026-11-28
+reference-to-video ([Ref2VA](#ref2va), video editing included) from the
+eight-step SMD Ref2VA adapter, on its own workers behind the same gateway. Callers submit a
 request, poll a job, and download an MP4 from one stable gateway. Requests use
 the original `{prompt, duration, seed}` form or the
 [SGLang MiniMax-H3 form](#sglang-form) (`task`, `conditions`, `target`). This
@@ -14,7 +16,7 @@ page is the contract for external services; operators use the
 | Base URL on the cluster network | `http://10.2.201.187:18080` |
 | Base URL from elsewhere | `http://127.0.0.1:28080` through your own SSH tunnel ([Access](#access)) |
 | Authentication | `Authorization: Bearer <token>` on every endpoint except `/healthz` |
-| Output | 24 fps H.264 video with 32-kHz stereo AAC audio; 1344×768 by default, six aspect ratios or the first frame's own; 124–345 frames (5.17–14.375 s) |
+| Output | 24 fps H.264 video with 32-kHz stereo AAC audio; 1344×768 by default, six aspect ratios or the first frame's own; 124–345 frames (5.17–14.375 s), for `ref2va` 107–362 (4.46–15.08 s) |
 | Capacity | Changes with the fleet: `workers_ready` (videos at a time) and `queue_capacity` in `/healthz` |
 
 The base URL, token, and paths do not change when GPU workers are added or
@@ -65,10 +67,12 @@ Returns `status` (`ready`, `unavailable`, or `storage_paused`), `idempotency_key
 `queue_capacity`, `jobs_pending`, and storage diagnostics. `api` describes the
 request contract the ready workers serve: `tasks`, `aspect_ratios`,
 `short_edges`, `num_frames` (`min`, `max`, `step`), `image_formats`,
-`max_image_bytes`, and `workers` (how many accept the SGLang form); a Ref2VA
-gateway adds `reference_types`, `max_references`, `max_references_by_type`,
+`max_image_bytes`, and `workers` (how many accept the SGLang form); Ref2VA
+workers add `reference_types`, `max_references`, `max_references_by_type`,
 `reference_clip_seconds`, `media_containers`, `max_media_bytes` and
-`max_body_bytes`. During a rolling upgrade
+`max_body_bytes`. When T2V/I2V and Ref2VA workers share a gateway, the top level
+describes the T2V/I2V workers (as above), `tasks` lists all three tasks, and
+`api.ref2va` holds the Ref2VA contract with its own `workers` count. During a rolling upgrade
 `api.version` is 1 and only the original form is served.
 
 ### `POST /v1/videos`
@@ -81,8 +85,8 @@ gateway adds `reference_types`, `max_references`, `max_references_by_type`,
 
 The body uses one of two forms: a body with a `task` field is the SGLang form,
 any other body is the original form. Either way it must carry a `Content-Length`
-header and be at most 28 MiB, which leaves room for a base64 first frame of up to
-20 MiB.
+header and be at most 128 MiB (28 MiB before 2026-11-28). That leaves room for twelve
+`ref2va` references; a `t2va` or `fl2va` body holds at most the prompt and one 20 MiB image.
 
 #### Original form
 
@@ -102,12 +106,12 @@ MiniMax-H3 cookbook, restricted to what this deployment runs.
 
 | Field | Type | Rules | Default |
 |---|---|---|---|
-| `task` | string | `t2va` (text only) or `fl2va` (text and a first frame) on this gateway; `ref2va` (text and image, video and audio references) on the [Ref2VA gateway](#ref2va). A gateway answers a task its workers do not serve with a 422 | required |
+| `task` | string | `t2va` (text only), `fl2va` (text and a first frame) or `ref2va` (text and image, video and audio references; [Ref2VA](#ref2va)). Each task goes only to workers of its own checkpoint: SMD-H3 E for `t2va` and `fl2va`, SMD Ref2VA for `ref2va`. A task no worker in the pool serves gets a 422; one whose workers are restarting gets a 503 | required |
 | `prompt` | string | 1–16,000 characters, not only whitespace | required |
 | `conditions` | array | `t2va`: empty. `fl2va`: exactly one `{"type": "image", "role": "keyframe", "frame_index": 0, "uri": ...}`. `ref2va`: 1–12 references, `{"type": "image" \| "video" \| "video_audio" \| "audio", "role": "reference", "uri": ...}` in prompt order, without `frame_index` ([Ref2VA](#ref2va)) | `[]` |
 | `conditions[].uri` | string | A base64 image: `data:image/png;base64,...` (or `image/jpeg`, `image/webp`), or SGLang's `base64://...`. PNG, JPEG, or WebP; at most 20 MiB; sides of 32–8,192 pixels; at most 40 million pixels | required |
 | `target.aspect_ratio` | string | `auto`, `21:9`, `16:9`, `4:3`, `1:1`, `3:4`, or `9:16`; for `ref2va`, `auto` is 16:9 | `16:9` for `t2va` and `ref2va`, `auto` for `fl2va` |
-| `target.duration_seconds` | number | 4–15; converted to frames as described below, and the result must be 124–345 frames | `5.0` |
+| `target.duration_seconds` | number | 4–15; converted to frames as described below, and the result must be 124–345 frames (`t2va`, `fl2va`) or 107–362 (`ref2va`) | `5.0` |
 | `target.short_edge` | integer | `768` | `768` |
 | `seed` | integer or null | 0 to 2^63−1 | `42` |
 | `model`, `seconds` | string, number | Accepted for SGLang compatibility; `target.duration_seconds` wins over `seconds` | none |
@@ -255,7 +259,7 @@ flowchart TD
 | 400 | `Idempotency-Key` is not a lowercase UUID, or a bad `Content-Length` | Fix the request; nothing started |
 | 401 | Token missing or wrong | Fix the token |
 | 409 | The key was already used with different inputs: prompt, duration, seed, task, target, or first-frame image | New inputs need a new key |
-| 411, 413, 422 | No `Content-Length`, body over 28 MiB, or invalid fields (including an image that does not decode) | Fix the request; do not retry as is |
+| 411, 413, 422 | No `Content-Length`, body over 128 MiB, or invalid fields (including an image that does not decode) | Fix the request; do not retry as is |
 | 429 | Every worker queue is full; not accepted | Wait `Retry-After` (5 s) plus jitter, then repeat the same POST |
 | 503 | No worker ready, new work paused, or (during an upgrade) no ready worker yet accepts this task or length; not accepted | Back off, then repeat the same POST |
 | 507 | Storage refused the request; not accepted | Wait for recovery, then repeat |
@@ -454,6 +458,20 @@ about 2,000–5,000 characters.
   for 471,557 records on 2026-11-18, longer as records accumulate. Rendering continues, so keep
   retrying with the same key and keep polling.
 
+**Ref2VA** (`ref2va`, since 2026-11-28) runs on four-GPU H200 workers with dense attention. Generation times
+(`pipeline_s`), measured 2026-11-28 on eval requests:
+
+| Request | Generation |
+|---|---|
+| 5 s, two images | 16–17 s |
+| 15 s, three images, with or without an audio clip | 87–92 s |
+| 10 s video edit (a 10 s 1080p source with sound) | 160 s |
+| 12 s, an image and a video | 228 s |
+| 15 s, a 15 s 60 fps video and four images (the heaviest kind) | 333 s |
+
+Video references add about as many tokens as the output itself, so they take two to four times as long as
+image-only requests of the same length. These match the earlier 4×H100 Ref2VA workers within 6%.
+
 ## Troubleshooting
 
 | Symptom | Likely cause | Fix |
@@ -474,12 +492,15 @@ the token, large batches, and incidents, contact the deployment owner, Jeff.
 
 ## Ref2VA
 
-A separate gateway serves reference-to-video with audio from the eight-step
+Since 2026-11-28 this gateway also serves reference-to-video with audio from the eight-step
 [SMD-MiniMax-H3-Ref2VA-8step](https://huggingface.co/zjwfufu/SMD-MiniMax-H3-Ref2VA-8step)
-adapter on MiniMax-H3's `transformer_ref`. Its workers serve `ref2va` only, and
-this page's other rules (authentication, jobs, idempotency, downloads, frames,
-aspect ratios) apply unchanged. Its URL and token differ from this gateway's;
-the [deployment runbook](DEPLOYMENT.md#ref2va-gateway) says where they are.
+adapter on MiniMax-H3's `transformer_ref`. Its own workers run that checkpoint and serve `ref2va` only, so
+use the same URL and token as for `t2va` and `fl2va`. This page's other rules (authentication, jobs,
+idempotency, downloads, frames, aspect ratios) apply unchanged. `/healthz` shows the Ref2VA contract in
+`api.ref2va`, with its own `workers` count. Video editing is a `ref2va` request whose reference is the
+source clip (`video`, or `video_audio` to require its sound), with the edit described in the prompt.
+Until 2026-11-28 a separate gateway on the GMI H100 nodes served `ref2va`
+([deployment runbook](DEPLOYMENT.md#ref2va-workers)); its requests work unchanged here.
 
 It takes MiniMax-H3 Ref2VA's published inputs (the [model card's input
 specifications](https://github.com/MiniMax-AI/MiniMax-H3#model-variants-and-input-specifications)) in
@@ -526,6 +547,8 @@ SGLang's request form:
 
 | Date | Change |
 |---|---|
+| 2026-11-30 | Every worker now serves `ref2va`: `t2va`, `fl2va` and the original form get a 422 until SMD-E workers return. `/healthz` `api` is then the Ref2VA contract (`tasks: ["ref2va"]`, 107–362 frames) |
+| 2026-11-28 | This gateway also serves `ref2va` ([Ref2VA](#ref2va), video editing included) from the SMD Ref2VA checkpoint on its own workers: one URL and token for all three tasks. Requests may be up to 128 MiB. `/healthz` adds `api.ref2va`. `t2va` and `fl2va` requests, responses, job fields and the top-level `api` are unchanged; fewer workers serve them (`workers_ready`, `api.workers` minus `api.ref2va.workers`) |
 | 2026-11-24 | The [Ref2VA gateway](#ref2va) takes MiniMax-H3's whole reference set: video (`video`, `video_audio`) and audio references next to images, 4–15 s outputs (107–362 frames) and 128 MiB bodies. This gateway is unchanged |
 | 2026-11-23 | A separate [Ref2VA gateway](#ref2va) serves `ref2va` with image references (SMD-MiniMax-H3-Ref2VA-8step). This gateway is unchanged |
 | 2026-11-21 | The model behind the same URL is SMD-H3 E (eight steps) instead of FastH3 (four steps), with the same settings as songyang's SMD-E service. The same request and seed now give a different video than before. Generation takes about 1.6 times as long ([Capacity and latency](#capacity-and-latency)). Requests, responses, job fields, `/healthz`, and limits are unchanged |

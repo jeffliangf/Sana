@@ -810,3 +810,84 @@ def test_ref2va_requests_reach_only_ref2va_workers(tmp_path):
         assert error.value.status_code == 422 and "ref2va" in error.value.detail
         await router.client.aclose()
     asyncio.run(run())
+
+
+def ref2va_body():
+    uri = "data:image/png;base64," + __import__("base64").b64encode(FAKE_PNG).decode()
+    return {"task": "ref2va", "prompt": "<Picture 1> waves.", "seed": 3,
+            "target": {"aspect_ratio": "16:9", "duration_seconds": 15},
+            "conditions": [{"type": "image", "role": "reference", "uri": uri}]}
+
+
+def rl_contract_holds(health):
+    """The check verl's video_agents RL runs on /healthz before every submission (h3.py check_unified_api)."""
+    api = health.get("api") or {}
+    return (api.get("version") == 2 and {"t2va", "fl2va"} <= set(api.get("tasks", []))
+            and api.get("workers") == health.get("workers_ready") and bool(health.get("workers_ready"))
+            and api.get("num_frames") == {"min": 124, "max": 345, "step": 17}
+            and {"auto", *h3_request.ASPECT_RATIOS} <= set(api.get("aspect_ratios", []))
+            and 768 in api.get("short_edges", []) and api.get("fps") == 24
+            and [0] in api.get("keyframe_frame_indices", [])
+            and {"png", "jpg", "webp"} <= set(api.get("image_formats", []))
+            and api.get("max_image_bytes", 0) >= h3_request.MAX_IMAGE_BYTES)
+
+
+def test_one_gateway_serves_both_checkpoints_and_keeps_the_t2v_contract(tmp_path):
+    async def run():
+        fleet = Fleet()
+        router = make_gateway(tmp_path, fleet)
+        router.max_body_bytes = h3_request.REF2VA_MAX_BODY_BYTES  # --max-body-mib 128
+        await router.refresh_pool()
+        t2v_only = router.health()["api"]
+        assert rl_contract_holds(router.health())
+        fleet.ref2va.add(URLS[0])  # an SMD Ref2VA worker joins the SMD-E pool
+        await router.refresh_pool()
+        health = router.health()
+        api = health["api"]
+        assert rl_contract_holds(health)
+        assert {k: v for k, v in api.items() if k not in {"tasks", "workers", "ref2va"}} == \
+            {k: v for k, v in t2v_only.items() if k not in {"tasks", "workers"}}
+        assert api["tasks"] == ["t2va", "fl2va", "ref2va"] and api["workers"] == 3
+        assert api["ref2va"] == {**h3_request.capabilities(tasks=("ref2va",)), "workers": 1}
+        assert api["ref2va"]["num_frames"] == {"min": 107, "max": 362, "step": 17}
+        assert api["ref2va"]["max_body_bytes"] == 128 * 2**20
+        # Each task reaches only its own checkpoint's workers; 15 s (362 frames) is a ref2va length only.
+        for _ in range(3):
+            job = await router.submit(h3_request.parse_request(ref2va_body()))
+            assert router.load(job["id"])["worker"] == URLS[0]
+            for body in (sglang_body(), sglang_body(task="t2va"), {"prompt": "old form"}):
+                job = await router.submit(h3_request.parse_request(body))
+                assert router.load(job["id"])["worker"] != URLS[0]
+        fleet.ref2va.update(URLS)  # only Ref2VA workers left: the Ref2VA contract moves to the top level
+        await router.refresh_pool()
+        api = router.health()["api"]
+        assert api["tasks"] == ["ref2va"] and api["num_frames"]["min"] == 107 and "ref2va" not in api
+        assert not rl_contract_holds(router.health())
+        await router.client.aclose()
+    asyncio.run(run())
+
+
+def test_a_restarting_ref2va_worker_is_retried_and_a_removed_one_is_turned_away(tmp_path):
+    async def run():
+        fleet = Fleet()
+        fleet.ref2va.add(URLS[0])
+        router = make_gateway(tmp_path, fleet)
+        await router.refresh_pool()
+        fleet.down.add(URLS[0])  # restarting: still discovered, not answering
+        await router.refresh_pool()
+        assert router.health()["api"]["tasks"] == ["t2va", "fl2va"] and rl_contract_holds(router.health())
+        with pytest.raises(HTTPException) as error:
+            await router.submit(h3_request.parse_request(ref2va_body()))
+        assert error.value.status_code == 503 and error.value.headers == {"Retry-After": "5"}
+        assert not list((router.root / "uncertain").glob("*.json"))
+        fleet.down.clear()
+        await router.refresh_pool()
+        job = await router.submit(h3_request.parse_request(ref2va_body()))
+        assert router.load(job["id"])["worker"] == URLS[0]
+        router.pool_file.write_text(json.dumps({"excluded_workers": [URLS[0]]}))  # out of the pool on purpose
+        await router.refresh_pool()
+        with pytest.raises(HTTPException) as error:
+            await router.submit(h3_request.parse_request(ref2va_body()))
+        assert error.value.status_code == 422 and "ref2va" in error.value.detail
+        await router.client.aclose()
+    asyncio.run(run())

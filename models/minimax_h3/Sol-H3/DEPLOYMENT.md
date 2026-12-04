@@ -6,6 +6,27 @@ adapter** service: SMD-H3 E since 2026-11-21, the four-step FastH3 adapter befor
 the launchers in this directory. It does not use the separate SGLang deployment
 instructions at the repository root.
 
+**State on 2026-11-30.** All six H200 nodes serve **`ref2va` only**: 12 four-GPU SMD Ref2VA workers on
+002/003/005/006/023/048 (Slurm 114/115/111/112/113/110), 48 GPUs.
+- The user asked for this on 2026-11-30, after the joint RL run (GMI job 1548) ended.
+- The gateway is unchanged. With no SMD-E worker, `/healthz` `api` is the Ref2VA contract, and `t2va`, `fl2va` and the
+  original form get a 422. verl's `check_unified_api` therefore fails: a T2V/I2V caller needs SMD-E workers back first.
+- **Restoring SMD-E.** The T2V `transformer` was deleted on every node to make room for Ref2VA. Copy it back from
+  `deployment/staging/` (checked against its manifest, about 4 min per node), then resubmit the node's stopped
+  SMD-E entry in `deployment/jobs.json`.
+- **Records.** `deployment/unified-ref2va-20261128/` (README section 2026-11-30) and the worker-output cleanup
+  `deployment/worker-output-cleanup-20261130T2153Z/`. That cleanup also moves Ref2VA reference videos and audio to
+  `worker-outputs/`.
+
+**State on 2026-11-28.** One gateway serves both checkpoints and all three tasks
+([Ref2VA workers](#ref2va-workers)), 16 workers on 48 H200 GPUs:
+- `t2va` and `fl2va`: 8 two-GPU SMD-E workers on 002 and 003 (Slurm 102, 103), unchanged since 2026-11-21.
+- `ref2va`: 8 four-GPU SMD Ref2VA workers on 005, 006, 023 and 048 (Slurm 111, 112, 113, 110), which served
+  SMD-E until that morning. The user chose this split.
+- The gateway runs the code that routes by task and `--max-body-mib 128`; record
+  `deployment/unified-ref2va-20261128/` (README, rollback, checks). The H100 workers below and the separate GMI
+  Ref2VA gateway are stopped.
+
 **State on 2026-11-26.** The gateway routes to 27 SMD-E workers on 60 GPUs:
 - the 20 H200 workers described below;
 - four more on 048 since 2026-11-24 (Slurm 106, `deployment/add-048-20261124/`);
@@ -117,10 +138,10 @@ stop workers.
 | Deployment root on that cluster | `/home/jeff/sol-h3-h200` |
 | Bearer token | Existing `deployment/token`; keep private and preserve it |
 | Submit | `POST /v1/videos` with the original JSON `{prompt, duration (5 or 10), seed}`, or the SGLang form `{task (t2va or fl2va), prompt, conditions, target, seed}` ([API.md](API.md#sglang-form)) |
-| Request size | At most 28 MiB; a base64 first frame can be up to 20 MiB |
+| Request size | At most 128 MiB since 2026-11-28 (twelve Ref2VA references; 28 MiB before); a base64 first frame can be up to 20 MiB |
 | Caller job ID | Optional `Idempotency-Key: <lowercase UUID>` header; it becomes the job ID |
 | Poll / download | `GET /v1/jobs/{id}` / `GET /v1/jobs/{id}/video`, or SGLang's `GET /v1/videos/{id}` (`completed`) / `GET /v1/videos/{id}/content`; success includes `video_sha256` |
-| Media | 24 FPS, stereo audio, eight transformer forwards (SMD-H3 E; four with FastH3 before 2026-11-21); 1344×768 by default, six aspect ratios or the first frame's own; 124–345 frames |
+| Media | 24 FPS, stereo audio, eight transformer forwards (SMD-H3 E; four with FastH3 before 2026-11-21); 1344×768 by default, six aspect ratios or the first frame's own; 124–345 frames; `ref2va` 107–362 frames |
 
 The caller-facing reference, with a tested example client, is [API.md](API.md);
 keep it in step with this contract. The base URL, bearer token, API paths, and
@@ -953,10 +974,45 @@ were reminded of the parity result above and chose to admit them. The record is 
   3. Remove `tunnels-enabled`.
   4. Run `scancel 1461 1462` on the GMI cluster.
 
-### Ref2VA gateway
+### Ref2VA workers
 
-Ref2VA (`ref2va` with image, video and audio references, the eight-step SMD-MiniMax-H3-Ref2VA-8step adapter) runs as a
-separate deployment, so nothing about it can reach the T2V/I2V gateway, its workers or its callers.
+**Since 2026-11-28 the main gateway (:18080) serves `ref2va` too**, from its own workers: one URL and token for
+`t2va`, `fl2va` and `ref2va` (video editing is `ref2va` with the source clip as a video reference).
+- **Routing.** Each worker publishes its tasks in `/healthz`, and the gateway sends a request only to a worker
+  that serves its task and length. SMD-E (T2V/I2V) and SMD Ref2VA workers share the pool without seeing each
+  other's jobs.
+- **Contract.** The top-level `/healthz` `api` stays the T2V/I2V contract (the verl RL's `check_unified_api` reads
+  it before every submission: `num_frames` must be exactly 124–345). The Ref2VA contract is nested in
+  `api.ref2va` with its own `workers`; `api.tasks` lists all three and `api.workers` counts every worker.
+- **Restarts.** The gateway remembers which tasks each discovered worker served when it was last ready. A
+  `ref2va` request while every Ref2VA worker restarts is a 503 (retry); it is a 422 only when no worker in the
+  pool serves `ref2va` (all excluded or stopped), or right after a gateway restart before any came up.
+- **Body limit.** The unit runs `gateway.py ... --max-body-mib 128`: Ref2VA bodies carry up to twelve base64
+  references. A `t2va`/`fl2va` body is still at most the prompt and one 20 MiB image.
+- **Layout (2026-11-28).** 8 SMD-E workers (2xH200) on 002/003, ports 18080-18083, and 8 SMD Ref2VA workers on
+  005/006/023/048, ports 18090-18091: four H200s each, `H3_WEIGHT_SHARDING=1`, `H3_ATTENTION_BACKEND=dense`,
+  release `20261124-ref2va-av-0ecc04708fcc`.
+  - On the same requests they take 0.96-1.06 times the 4xH100 time and peak at 45-53 GiB per GPU.
+  - They render the same videos as the H100 workers: 4 of 9 MP4s were byte-identical. The other 5 differed only
+    in x264 GOPs, with audio bit-identical and frames after keyframes identical.
+  - Two-GPU Ref2VA workers on H200 were not run. By estimate, unsharded ones would not fit video references, and
+    sharded ones would take about twice as long per video.
+- **Launch.** Record `deployment/unified-ref2va-20261128/` on the gateway host:
+  - `stage_ref2va_node.py` builds the node's Ref2VA checkpoint root (`/var/tmp/jeff-sol-h3/sol-h3-checkpoints-ref2va`):
+    `transformer_ref` from the Hub at MiniMax-H3 42ed227e and the pinned adapter, both checked against
+    `manifest-ref2va.json` (the Hub's SHA-256 values), plus links to the node's T2V components. About 2.5 min
+    and 63 GB per node.
+  - `launch-ref2va.sh <base port> <GPUs per worker> <weight sharding>`, as an 8-GPU sbatch named
+    `h3-ref2va-<node>-p18090` (the watchdog only restarts `h3-api-*` allocations; `serve_node.py` restarts
+    crashed Ref2VA workers). Its `preflight-ref2va.py` is the SMD-E one for partial or full nodes and ports
+    18090+, so the registry is `deployment/<host>-p18090/`, apart from the T2V one.
+  - The release is the GMI Ref2VA release `releases/20261124-ref2va-av-0ecc04708fcc` (repo 239bfe5 worker code),
+    copied byte for byte.
+  - Exclude the new origins before launch, validate them directly (`validate_ref2va_workers.py`), then
+    `pool_edit.py admit`.
+
+**Before 2026-11-28 (still launchable): a separate Ref2VA gateway on the GMI H100 nodes.** Ref2VA ran as its own
+deployment, so nothing about it could reach the T2V/I2V gateway, its workers or its callers.
 
 - **Root.** `/home/jeff/sol-h3-ref2va` on the GMI `/home`: its own `deployment/token`, registry
   (`deployment/<node>-p<port>/node.json`), gateway state (`gateway/`), releases and records.
@@ -976,13 +1032,13 @@ separate deployment, so nothing about it can reach the T2V/I2V gateway, its work
   checkpoint root is not modified. `stage_node.py` in the record builds it in about 4 minutes.
 - **Gateway.** `gateway.py` from the same release runs inside the worker's allocation on
   `127.0.0.1:18095`, with `--registry /home/jeff/sol-h3-ref2va/deployment` and `--max-body-mib 128` (twelve
-  references; the T2V gateway keeps its 28 MiB). GMI node addresses are public,
+  references). GMI node addresses are public,
   so nothing listens beyond loopback: callers reach it from a step in the allocation
   (`srun --overlap --jobid <job>`) or through an SSH forward to the node. It stops with the allocation; its
   jobs and videos stay in `gateway/` for the next start.
 - **Contract.** Its `/healthz` lists `api.tasks: ["ref2va"]`, the reference types and limits, and 107–362
   frames (4–15 s; a Ref2VA worker defaults `--max-num-frames` to 362, a T2V worker to 345). A `t2va`,
-  `fl2va` or legacy request gets a 422 there, as `ref2va` does on the T2V gateway ([API](API.md#ref2va)).
+  `fl2va` or legacy request gets a 422 there ([API](API.md#ref2va)).
   The worker decodes every video and audio reference with PyAV at admission (lengths, streams, channels,
   shape), so a bad reference is a 422 rather than a failed job.
 

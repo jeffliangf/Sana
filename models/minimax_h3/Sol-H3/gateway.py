@@ -22,8 +22,8 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from h3_request import (API_VERSION, MAX_BODY_BYTES, REF2VA_MAX_BODY_BYTES, TASKS, GenerateRequest, accepts,
-                        capabilities, same_request, sglang_status)
+from h3_request import (API_VERSION, MAX_BODY_BYTES, REF2VA_MAX_BODY_BYTES, TASKS, WORKER_TASKS, GenerateRequest,
+                        accepts, capabilities, same_request, sglang_status)
 from serve import atomic_json, caller_job_id, read_request_body
 from service_storage import check_space, storage_probe
 
@@ -69,7 +69,7 @@ class Gateway:
                  min_free_gib=20, refresh_seconds=2, worker_lost_seconds=600, max_body_bytes=MAX_BODY_BYTES):
         if len(token) < 32:
             raise ValueError("Bearer token must contain at least 32 characters")
-        # 28 MiB fits one 20 MiB keyframe; a Ref2VA gateway passes REF2VA_MAX_BODY_BYTES for its references.
+        # 28 MiB fits one 20 MiB keyframe; a gateway with Ref2VA workers passes REF2VA_MAX_BODY_BYTES.
         self.max_body_bytes = max_body_bytes
         self.registry, self.root = Path(registry), Path(state_dir)
         self.pool_file = Path(pool_file) if pool_file else self.root / "pool.json"
@@ -84,6 +84,7 @@ class Gateway:
         self.worker_lost_seconds = worker_lost_seconds
         self.claims = {}
         self.ready = {}
+        self.served = {}  # The tasks each discovered worker published when last ready.
         self.discovered = []
         self.updated_at = 0.0
         self.discovery_error = None
@@ -202,6 +203,11 @@ class Gateway:
         results = await asyncio.gather(*(inspect(endpoint) for endpoint in candidates))
         self.discovered = candidates
         self.ready = dict(result for result in results if result)
+        # Kept while a worker restarts, so a task only it serves gets a retryable 503 meanwhile, not a 422.
+        self.served = {url: tasks for url, tasks in self.served.items() if url in set(candidates)}
+        for url, health in self.ready.items():
+            if isinstance(health.get("api"), dict) and health["api"].get("version", 0) >= API_VERSION:
+                self.served[url] = tuple(health["api"].get("tasks", ()))
         self.updated_at = time.time()
         self.discovery_error = None
 
@@ -211,12 +217,25 @@ class Gateway:
         # Advertise the SGLang-form contract only while upgraded workers can serve it.
         upgraded = [h["api"] for h in ready.values()
                     if isinstance(h.get("api"), dict) and h["api"].get("version", 0) >= API_VERSION]
-        # The tasks some ready worker serves (T2V workers: t2va and fl2va; Ref2VA workers: ref2va).
-        tasks = [task for task in TASKS if any(task in a.get("tasks", ()) for a in upgraded)]
-        api = ({**capabilities(max(a["num_frames"]["max"] for a in upgraded), tasks), "workers": len(upgraded)}
-               if upgraded else {"version": 1, "tasks": ["t2va"], "workers": 0})
-        if "max_body_bytes" in api:  # what this gateway admits, which callers meet first
-            api["max_body_bytes"] = min(api["max_body_bytes"], self.max_body_bytes)
+        # One block per kind of worker, since their limits differ: T2V workers serve t2va and fl2va at 124-345
+        # frames, Ref2VA workers ref2va at 107-362 frames with larger bodies. The first kind present fills the top
+        # level, so the T2V/I2V contract that callers check is unchanged when Ref2VA workers join the pool; the
+        # other kind is nested under its name (api.ref2va). The top level lists every task served and counts
+        # every upgraded worker.
+        blocks = {}
+        for kind, tasks in WORKER_TASKS.items():
+            members = [a for a in upgraded if tasks[0] in a.get("tasks", ())]
+            if members:
+                block = {**capabilities(max(a["num_frames"]["max"] for a in members), tasks), "workers": len(members)}
+                if "max_body_bytes" in block:  # what this gateway admits, which callers meet first
+                    block["max_body_bytes"] = min(block["max_body_bytes"], self.max_body_bytes)
+                blocks[kind] = block
+        if blocks:
+            first, *others = blocks
+            api = {**blocks[first], "tasks": [task for kind in blocks for task in WORKER_TASKS[kind]],
+                   "workers": len(upgraded), **{kind: blocks[kind] for kind in others}}
+        else:
+            api = {"version": 1, "tasks": ["t2va"], "workers": 0}
         return {"status": "storage_paused" if not storage_ready else ("ready" if ready else "unavailable"),
                 "service": "Sol-H3 gateway", "idempotency_key": True, "api": api,
                 "workers_ready": len(ready), "workers_discovered": len(self.discovered),
@@ -360,12 +379,10 @@ class Gateway:
                               and h.get("queued", 0) < h["queue_capacity"]]
                 if not candidates:
                     if self.ready and not capable:
-                        # Workers that publish their tasks and none serves this one: another gateway serves it
-                        # (the Ref2VA gateway serves ref2va only, the main one t2va and fl2va), so do not retry.
-                        published = [h["api"].get("tasks", ()) for h in self.ready.values()
-                                     if isinstance(h.get("api"), dict) and h["api"].get("version", 0) >= API_VERSION]
-                        served = [task for task in TASKS if any(task in tasks for tasks in published)]
-                        if published and parsed.task not in served:
+                        # No worker in this pool serves the task (say ref2va with no Ref2VA worker), so a retry
+                        # cannot help. A task whose workers are restarting is a 503 below instead.
+                        served = [task for task in TASKS if any(task in tasks for tasks in self.served.values())]
+                        if served and parsed.task not in served:
                             raise HTTPException(422, f"This gateway serves {served}, not {parsed.task}")
                         raise HTTPException(503, f"No ready worker accepts {parsed.task} with {parsed.num_frames} "
                                                  "frames yet", headers={"Retry-After": "5"})
@@ -613,8 +630,8 @@ def main():
     parser.add_argument("--fd", type=int, help="Inherited systemd listening socket; preserves the port on restart")
     parser.add_argument("--min-free-gib", type=int, default=20)
     parser.add_argument("--max-body-mib", type=int, default=MAX_BODY_BYTES // 2**20,
-                        help="Largest request body: 28 MiB fits a first frame (default); a Ref2VA gateway takes "
-                             f"{REF2VA_MAX_BODY_BYTES // 2**20} for its video and audio references")
+                        help="Largest request body: 28 MiB fits a first frame (default); a gateway with Ref2VA "
+                             f"workers takes {REF2VA_MAX_BODY_BYTES // 2**20} for their video and audio references")
     args = parser.parse_args()
     if args.max_body_mib < 1:
         parser.error("--max-body-mib must be positive")
