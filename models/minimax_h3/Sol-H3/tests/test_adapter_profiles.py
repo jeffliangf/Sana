@@ -17,6 +17,7 @@ def test_checked_in_profiles_carry_the_recommended_settings():
     expected = {  # name: (forwards, video shift, audio shift, final step scale, strength, explicit alpha)
         "smd-e-8step": (8, 12.0, 3.0, 0.5, 1.0, None),
         "smd-ref2va-8step": (8, 12.0, 3.0, 0.5, 1.0, None),
+        "smd-ref2va-4step": (4, 12.0, 3.0, 0.5, 1.0, None),
         "fasth3-dense-datafree": (4, 12.0, 3.0, 1.0, 1.0, None),
         "lightx2v-fl2v-4step-v1.2": (4, 6.0, 3.0, 1.0, 1.0, None),
         "lightx2v-fl2v-4step-v1.3": (4, 6.0, 3.0, 1.0, 1.0, None),

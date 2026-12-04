@@ -364,6 +364,7 @@ was distilled for. The AdaLN precompute fixes the step schedule on the first req
 | `lightx2v-fl2v-8step-v1.2` | LightX2V MiniMax-H3 Turbo FL2V 8-step | 8 | 12/3 | per-layer alpha tensors |
 | `lightx2v-ref2v-4step-v0.1` | LightX2V Ref2VA 4-step | 4 | 12/3 | Ref2VA default |
 | `smd-ref2va-8step` | SMD-MiniMax-H3-Ref2VA-8step | 8 | 12/3 | last step x0.5; 512-pixel reference short edge; a worker with it serves `ref2va` (DEPLOYMENT.md, Ref2VA workers) |
+| `smd-ref2va-4step` | SMD-MiniMax-H3-Ref2VA-4step | 4 | 12/3 | the 4-step student of the same release; last step x0.5; 512-pixel reference short edge; H200 Ref2VA workers since 2026-12-04, judged below 8-step ([A/B report](evals/ref2va-smd4-vs-smd8-solbsa-20261204/README.md)) |
 | `smd-e-8step` | SMD-H3 E (`smd_h3_div16f_ck3`) | 8 | 12/3 | last step at half size (`final_step_size_scale` 0.5); production since 2026-11-21 |
 
 **LoRA alpha.** The loader never guesses alpha. It reads, in order: per-layer `.alpha` tensors, then the file's
@@ -372,7 +373,7 @@ alpha 192, so its update scale is 1.0.
 
 **SMD's shorter last step.** SMD samples 8 steps from 1 to 0, with the last step half as long as the others.
 - The pre-shift grid is 1, .867, .733, .6, .467, .333, .2, .067, 0. It comes from `raw_sigma_grid` in the SMD
-  release's `tools/infer_minimax_h3.py`.
+  release's `tools/infer_minimax_h3.py`. The 4-step Ref2VA student uses the same rule: 1, .714, .429, .143, 0.
 - The grid is shifted per modality: 12 for video, 3 for audio.
 - `install_explicit_schedule` makes both schedulers use that grid whatever step count the pipeline asks for, as
   SMD's runner does.
@@ -626,7 +627,7 @@ torchrun --standalone --nproc_per_node=8 infer.py \
   --output output.mp4 --warmup
 ```
 
-Ref2VA accepts image, video, and audio references. Audio cannot be the only reference. Use `sol_bsa` (default) or `dense` for this task; the H200 service has run `sol_bsa` since 2026-12-03 ([A/B report](evals/ref2va-solbsa-vs-dense-20261203/README.md)). Reference images follow the adapter profile's `reference_image_short_edge` when it sets one (`smd-ref2va-8step`: 512, as SMD trained), otherwise the validated fast `match` profile; pass `--reference-image-resize-mode diffusers` only when official 2048-short-edge preprocessing parity is required.
+Ref2VA accepts image, video, and audio references. Audio cannot be the only reference. Use `sol_bsa` (default) or `dense` for this task; the H200 service has run `sol_bsa` since 2026-12-03 ([A/B report](evals/ref2va-solbsa-vs-dense-20261203/README.md)), and the 4-step SMD student (`smd-ref2va-4step`) since 2026-12-04: 0.58x the time of 8-step, but judged worse ([A/B report](evals/ref2va-smd4-vs-smd8-solbsa-20261204/README.md)). Reference images follow the adapter profile's `reference_image_short_edge` when it sets one (`smd-ref2va-8step` and `-4step`: 512, as SMD trained), otherwise the validated fast `match` profile; pass `--reference-image-resize-mode diffusers` only when official 2048-short-edge preprocessing parity is required.
 
 Main options:
 

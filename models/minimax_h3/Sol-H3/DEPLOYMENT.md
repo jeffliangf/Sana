@@ -6,6 +6,16 @@ adapter** service: SMD-H3 E since 2026-11-21, the four-step FastH3 adapter befor
 the launchers in this directory. It does not use the separate SGLang deployment
 instructions at the repository root.
 
+**State on 2026-12-04, 00:24 UTC.** The 12 Ref2VA workers run the **SMD Ref2VA 4-step** student
+(`smd-ref2va-4step`) with `sol_bsa`, at the user's request. Slurm 143–148, release
+`20261204-ref2va-smd4-8689e2b37868`, record `deployment/ref2va-smd4-solbsa-20261204/`. Nodes, ports and every
+other setting are those of 12-03 ([Ref2VA workers](#ref2va-workers)).
+- **Eval-200 A/B** against the 8-step `sol_bsa` renders of the same exact requests: 0.58x the time, but judged
+  worse, 39.1% [33.5, 44.9] ([A/B report](evals/ref2va-smd4-vs-smd8-solbsa-20261204/README.md)). The user chose
+  to keep 4-step after it. The 8-step LoRA is still on every node.
+- **Before an RL run or eval uses this pool,** confirm which student it should render with: the 4-step and 8-step
+  students are different renderers.
+
 **State on 2026-12-03, 23:06 UTC.** The 12 Ref2VA workers run **`sol_bsa` attention** at the user's request
 (Slurm 137–142, record `deployment/ref2va-solbsa-20261203/`). Nodes, ports, release and every other setting are
 unchanged ([Ref2VA workers](#ref2va-workers)).
@@ -1030,6 +1040,14 @@ were reminded of the parity result above and chose to admit them. The record is 
       mix backends within one RL run or eval.
   - **Back to dense, per node:** exclude, wait for `queued` 0, `scancel`, resubmit with
     `launch-ref2va.sh 18090 4 1`, validate, admit.
+- **Adapter since 2026-12-04: `smd-ref2va-4step`** (Slurm 143–148, record `deployment/ref2va-smd4-solbsa-20261204/`,
+  release `20261204-ref2va-smd4-8689e2b37868`). It is the base release plus that profile in `adapter_profiles.json`,
+  with `sol_bsa` and the other 12-03 settings unchanged.
+  - **Speed.** 4 forwards (200 sparse calls per rank per request): 0.58x the 8-step time, or 0.37x dense.
+  - **Quality.** Judged worse than 8-step on the eval-200: 39.1% [33.5, 44.9]; 42% on video edits, 36% on PAI
+    ([A/B report](evals/ref2va-smd4-vs-smd8-solbsa-20261204/README.md)).
+  - **Back to 8-step:** exclude, wait for `queued` 0, `scancel`, resubmit with the 12-03
+    `launch-ref2va-solbsa.sh 18090 4 1`, validate, admit ([kit](ref2va_workers/README.md)).
 - **Launch.** Record `deployment/unified-ref2va-20261128/` on the gateway host:
   - `stage_ref2va_node.py` builds the node's Ref2VA checkpoint root (`/var/tmp/jeff-sol-h3/sol-h3-checkpoints-ref2va`):
     `transformer_ref` from the Hub at MiniMax-H3 42ed227e and the pinned adapter, both checked against

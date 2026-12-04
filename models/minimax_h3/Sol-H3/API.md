@@ -458,23 +458,27 @@ about 2,000–5,000 characters.
   for 471,557 records on 2026-11-18, longer as records accumulate. Rendering continues, so keep
   retrying with the same key and keep polling.
 
-**Ref2VA** (`ref2va`, since 2026-11-28) runs on four-GPU H200 workers: dense attention until 2026-12-03, sparse
-attention (`sol_bsa`) since. Generation times (`pipeline_s`) are medians over the 200-request Ref2VA eval on
-2026-12-03, next to the same requests with dense attention:
+**Ref2VA** (`ref2va`, since 2026-11-28) runs on four-GPU H200 workers:
+- SMD Ref2VA 8-step with dense attention until 2026-12-03;
+- the same with sparse attention (`sol_bsa`) on 2026-12-03;
+- the 4-step student with `sol_bsa` since 2026-12-04.
 
-| Request | Eval requests | `sol_bsa` | Dense (until 2026-12-03) |
-|---|---|---|---|
-| 4–5 s, images, with or without an audio clip | 18 | 12.4 s | 16.5 s |
-| 10 s, images, with or without an audio clip | 11 | 28 s | 47 s |
-| 15 s, images, with or without an audio clip | 51 | 48 s | 87 s |
-| 10 s video edit (a 10 s 1080p source with sound) | 100 | 104 s | 162 s |
-| 12–15 s, images and a video | 4 | 143 s | 224 s |
+Generation times (`pipeline_s`) are medians over the 200-request Ref2VA eval, the same requests in every column:
+
+| Request | Eval requests | 4-step, `sol_bsa` (since 2026-12-04) | 8-step, `sol_bsa` (2026-12-03) | 8-step, dense (until 2026-12-03) |
+|---|---|---|---|---|
+| 4–5 s, images, with or without an audio clip | 18 | 7.7 s | 12.4 s | 16.5 s |
+| 10 s, images, with or without an audio clip | 11 | 16 s | 28 s | 47 s |
+| 15 s, images, with or without an audio clip | 51 | 27 s | 48 s | 87 s |
+| 10 s video edit (a 10 s 1080p source with sound) | 100 | 61 s | 104 s | 162 s |
+| 12–15 s, images and a video | 4 | 81 s | 143 s | 224 s |
 
 - The heaviest kind, a 15 s output from a 15 s 60 fps video and four images, took 333 s with dense attention.
 - Video references add about as many tokens as the output itself, so they take two to four times as long as
   image-only requests of the same length.
 - Sparse attention saves more on longer outputs: about 0.82 times the dense time at 4–5 s and 0.56 times at 15 s
   without a video reference, and 0.64 times for 10 s video edits.
+- The 4-step student takes 0.58 times the 8-step `sol_bsa` time overall, or 0.37 times the dense time.
 - The dense H200 times matched the earlier 4×H100 Ref2VA workers within 6%.
 
 ## Troubleshooting
@@ -552,6 +556,7 @@ SGLang's request form:
 
 | Date | Change |
 |---|---|
+| 2026-12-04 | `ref2va` renders with the SMD Ref2VA 4-step student (`smd-ref2va-4step`), still with `sol_bsa`. Generation takes 0.58 times as long as on 2026-12-03 ([Capacity and latency](#capacity-and-latency)). The same request and seed now give a different video. On the 200-request Ref2VA eval, two Gemini judges preferred the 8-step video (the 4-step one won 39%). Job records report `transformer_forwards` 4. Requests, responses, job fields, `/healthz` and limits are unchanged |
 | 2026-12-03 | `ref2va` runs with sparse attention (`sol_bsa`). On the 200-request Ref2VA eval, generation took 0.63 times as long (about 0.8 times for 4–5 s outputs, 0.6 times for 10–15 s; [Capacity and latency](#capacity-and-latency)), and two Gemini judges preferred neither (50.5%). The same request and seed now give a different video than before (median PSNR 19 dB against the dense render). Requests, responses, job fields, `/healthz` and limits are unchanged |
 | 2026-11-30 | Every worker now serves `ref2va`: `t2va`, `fl2va` and the original form get a 422 until SMD-E workers return. `/healthz` `api` is then the Ref2VA contract (`tasks: ["ref2va"]`, 107–362 frames) |
 | 2026-11-28 | This gateway also serves `ref2va` ([Ref2VA](#ref2va), video editing included) from the SMD Ref2VA checkpoint on its own workers: one URL and token for all three tasks. Requests may be up to 128 MiB. `/healthz` adds `api.ref2va`. `t2va` and `fl2va` requests, responses, job fields and the top-level `api` are unchanged; fewer workers serve them (`workers_ready`, `api.workers` minus `api.ref2va.workers`) |

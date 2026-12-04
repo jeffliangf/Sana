@@ -40,6 +40,24 @@
       "alpha": null,
       "reference": "https://huggingface.co/zjwfufu/SMD-MiniMax-H3-Ref2VA-8step: sampling.json (8 steps, final_step_size_scale 0.5, shifts 12/3, transformer_ref, base 939557dc = 42ed227e weights) and infer.py (--reference-image-short-edge 512); rank and alpha 128 in the file metadata"
     },
+    "smd-ref2va-4step": {
+      "description": "SMD-MiniMax-H3-Ref2VA-4step: the 4-step SMD student next to smd-ref2va-8step, for reference-guided video and audio (image references), a LoRA on transformer_ref",
+      "tasks": ["ref2va"],
+      "file": "SMD-MiniMax-H3-Ref2VA-4step/smd_lora.safetensors",
+      "source": {"repo": "zjwfufu/SMD-MiniMax-H3-Ref2VA-4step",
+                 "path": "smd_lora.safetensors",
+                 "revision": "79cee597c038a3d2f19b5cfe8667a068cca82b25"},
+      "bytes": 1383677792,
+      "sha256": "b8cd339e167ab29e112d4f8934d3ac7f20b7e3269895fb149761bd959336bdd7",
+      "transformer_forwards": 4,
+      "video_shift": 12.0,
+      "audio_shift": 3.0,
+      "final_step_size_scale": 0.5,
+      "reference_image_short_edge": 512,
+      "strength": 1.0,
+      "alpha": null,
+      "reference": "https://huggingface.co/zjwfufu/SMD-MiniMax-H3-Ref2VA-4step: sampling.json (4 steps, final_step_size_scale 0.5, shifts 12/3, transformer_ref, base 939557dc); infer.py, tools/infer_minimax_h3.py and lora/adapter_config.json are byte-identical to the 8-step release's (reference short edge 512, rank and alpha 128)"
+    },
     "fasth3-dense-datafree": {
       "description": "FastVideo FastH3 4-step Preview v1, dense attention, data-free (prompt-only DMD2); trained for text-to-video",
       "tasks": ["t2v", "i2v"],
