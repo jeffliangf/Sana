@@ -18,6 +18,7 @@ def test_checked_in_profiles_carry_the_recommended_settings():
         "smd-e-8step": (8, 12.0, 3.0, 0.5, 1.0, None),
         "smd-ref2va-8step": (8, 12.0, 3.0, 0.5, 1.0, None),
         "smd-ref2va-4step": (4, 12.0, 3.0, 0.5, 1.0, None),
+        "smd-t2va-4step": (4, 12.0, 3.0, 0.5, 1.0, None),
         "fasth3-dense-datafree": (4, 12.0, 3.0, 1.0, 1.0, None),
         "lightx2v-fl2v-4step-v1.2": (4, 6.0, 3.0, 1.0, 1.0, None),
         "lightx2v-fl2v-4step-v1.3": (4, 6.0, 3.0, 1.0, 1.0, None),
@@ -70,6 +71,19 @@ def test_smd_ref2va_profile_matches_its_release():
     assert "reference_image_short_edge" not in adapters.get_profile("smd-e-8step", task="t2v").summary()
     assert adapters.get_profile("smd-e-8step", task="t2v").worker_task == "t2v"
     assert adapters.get_profile("lightx2v-ref2v-4step-v0.1", task="ref2va").reference_image_short_edge is None
+
+
+def test_smd_t2va_4step_profile_matches_its_release():
+    # Release 20261204-t2va-smd4-0ac1ca7c546e (t2va_smd4_workers/): its test-evidence.txt has these values.
+    profile = adapters.get_profile("smd-t2va-4step", task="i2v")
+    assert profile.tasks == ("t2v", "i2v") and profile.worker_task == "t2v"
+    assert profile.source["repo"] == "zjwfufu/SMD-MiniMax-H3-T2VA-4step"
+    assert profile.sha256 == "c3c9a24d76eaa2a3baf7f2c50d05e89a9d9840ae04a69c4fc96a204b450b20ea"
+    assert profile.reference_image_short_edge is None
+    # SMD's rule at 4 steps: the last step half size (the release's sampling.json), as for the Ref2VA 4-step student.
+    assert adapters.raw_sigma_grid(4, 0.5) == [1.0, 0.7142857142857143, 0.4285714285714286, 0.1428571428571429, 0.0]
+    assert profile.sigmas(12.0) == [1.0, 0.9677419354838709, 0.9, 0.6666666666666667, 0.0]
+    assert profile.sigmas(3.0) == [1.0, 0.8823529411764705, 0.6923076923076923, 0.3333333333333334, 0.0]
 
 
 def test_reference_short_edge_is_a_ref2va_multiple_of_32(tmp_path):

@@ -11,7 +11,12 @@ record also holds its `actions.log`, preflight reports, Slurm logs, validation r
 |---|---|---|---|
 | `unified-ref2va-20261128/` | 8-step, dense | 2026-11-28 to 12-03 | 110–115 |
 | `ref2va-solbsa-20261203/` | 8-step, `sol_bsa` | 2026-12-03 to 12-04 | 137–142 |
-| `ref2va-smd4-solbsa-20261204/` | 4-step, `sol_bsa` | since 2026-12-04 | 143–148 |
+| `ref2va-smd4-solbsa-20261204/` | 4-step, `sol_bsa` | 2026-12-04, 00:19–03:36 UTC | 143–148 |
+
+Since 03:25 UTC on 2026-12-04 the workers run release `20261204-ref2va-res512-edf374807804`, the same renderer
+plus opt-in 512-pixel output. It comes from another kit, `editing-lowres512-20261204/`, which is not in this repo:
+Slurm 150–155, then 200–205. From 18:00 to 19:52 UTC the [T2V/I2V 4-step study](../t2va_smd4_workers/README.md)
+borrowed the nodes.
 
 ## Files
 
@@ -20,7 +25,7 @@ record also holds its `actions.log`, preflight reports, Slurm logs, validation r
 | `stage_ref2va_node.py` + `manifest-ref2va.json` | 2026-11-28 | Builds a node's checkpoint root, `/var/tmp/jeff-sol-h3/sol-h3-checkpoints-ref2va` (about 2.5 min and 63 GB per node). It downloads `transformer_ref` and the pinned SMD Ref2VA LoRA from Hugging Face, checks both against the manifest's Hub hashes, and links the node's other MiniMax-H3 components. Run it on the node with the worker venv: `python -I stage_ref2va_node.py manifest-ref2va.json`. |
 | `launch-ref2va.sh` | 2026-11-28 | sbatch entry for dense attention: `launch-ref2va.sh <base port 18090+> <GPUs per worker 2\|4> <weight sharding 0\|1>`. |
 | `launch-ref2va-solbsa.sh` | 2026-12-03 | The same with one functional change, `H3_ATTENTION_BACKEND=sol_bsa`. |
-| `launch-ref2va-smd4-solbsa.sh` | 2026-12-04 | `launch-ref2va-solbsa.sh` with profile `smd-ref2va-4step` and release `20261204-ref2va-smd4-8689e2b37868`. This is the current launcher. |
+| `launch-ref2va-smd4-solbsa.sh` | 2026-12-04 | `launch-ref2va-solbsa.sh` with profile `smd-ref2va-4step` and release `20261204-ref2va-smd4-8689e2b37868`. It was the launcher until 03:36 UTC on 2026-12-04. |
 | `preflight-ref2va.py` | 2026-11-28 | Runs first in each allocation. Checks: hostname allowlist, bond0 address, healthy idle GPUs, free ports, the prepared checkpoint root, local job records. Refuses to start otherwise and writes `preflight-<host>-<job>.json` next to itself. |
 | `validate_ref2va_workers.py` | 2026-11-28 | Direct check before admission. Every worker renders a 5 s image request; the first two also render a video+audio one. Each output must be a 1344×768, 124-frame MP4 of the reported size. |
 | `validate_solbsa_workers.py` | 2026-12-03 | The same check, plus every rank must report an attention record and no gate fallback. |

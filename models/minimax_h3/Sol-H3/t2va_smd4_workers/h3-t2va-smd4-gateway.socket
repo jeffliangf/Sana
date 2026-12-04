@@ -1,0 +1,8 @@
+[Unit]
+Description=Private T2V/I2V gateway socket (SMD T2VA 4-step study workers)
+[Socket]
+ListenStream=10.2.201.187:18082
+NoDelay=true
+Backlog=256
+[Install]
+WantedBy=sockets.target

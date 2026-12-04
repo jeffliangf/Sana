@@ -6,6 +6,16 @@ adapter** service: SMD-H3 E since 2026-11-21, the four-step FastH3 adapter befor
 the launchers in this directory. It does not use the separate SGLang deployment
 instructions at the repository root.
 
+**State on 2026-12-04, 19:52 UTC.** The 12 Ref2VA workers serve production again on the six H200 nodes
+(Slurm 200–205), each smoke-tested at 512 and 768 before admission (24/24 renders, 4 forwards).
+- **Release since 03:25 UTC:** `20261204-ref2va-res512-edf374807804`, the 4-step `sol_bsa` release plus opt-in
+  512-pixel output for a private gateway ([Ref2VA workers](#ref2va-workers)). Production requests still render at
+  768.
+- **From 18:00 to 19:52 UTC production `ref2va` had no workers** (422). The nodes ran T2V/I2V workers with the SMD
+  T2VA 4-step student from 18:14 to 19:46, behind a private gateway, for a renderer study
+  ([T2V/I2V 4-step workers](#t2vi2v-workers-with-smd-t2va-4-step)).
+- `t2va` and `fl2va` on the main gateway still get a 422: no T2V/I2V worker is in its pool.
+
 **State on 2026-12-04, 00:24 UTC.** The 12 Ref2VA workers run the **SMD Ref2VA 4-step** student
 (`smd-ref2va-4step`) with `sol_bsa`, at the user's request. Slurm 143–148, release
 `20261204-ref2va-smd4-8689e2b37868`, record `deployment/ref2va-smd4-solbsa-20261204/`. Nodes, ports and every
@@ -1048,6 +1058,16 @@ were reminded of the parity result above and chose to admit them. The record is 
     ([A/B report](evals/ref2va-smd4-vs-smd8-solbsa-20261204/README.md)).
   - **Back to 8-step:** exclude, wait for `queued` 0, `scancel`, resubmit with the 12-03
     `launch-ref2va-solbsa.sh 18090 4 1`, validate, admit ([kit](ref2va_workers/README.md)).
+- **Release since 03:25 UTC on 2026-12-04: `20261204-ref2va-res512-edf374807804`** (Slurm 150–155; 200–205 since
+  19:47 UTC). It is the 4-step release plus opt-in 512-pixel output, enabled on the workers by
+  `H3_EXPERIMENTAL_SHORT_EDGES=512,768`. It adds a new `h3_geometry.py` and changes `h3_request.py`, `serve.py`
+  and `h3_runtime/engine.py`.
+  - A request without `target.short_edge` renders at 768 as before, and the main gateway still rejects any other
+    short edge. Only a private gateway sent 512: `h3-editing-lowres512-gateway` on 10.2.201.187:18081, now stopped.
+  - Kit and record: `deployment/editing-lowres512-20261204/`. Its `ops.py` excludes, submits, waits for and admits
+    a node. The code changes are not in this repository.
+  - Node 003's job 151 hit NODE_FAIL at 06:26 UTC; its workers served outside Slurm until about 18:01.
+  - From 18:00 to 19:52 UTC the nodes ran the [T2V/I2V 4-step workers](#t2vi2v-workers-with-smd-t2va-4-step).
 - **Launch.** Record `deployment/unified-ref2va-20261128/` on the gateway host:
   - `stage_ref2va_node.py` builds the node's Ref2VA checkpoint root (`/var/tmp/jeff-sol-h3/sol-h3-checkpoints-ref2va`):
     `transformer_ref` from the Hub at MiniMax-H3 42ed227e and the pinned adapter, both checked against
@@ -1096,6 +1116,45 @@ deployment, so nothing about it could reach the T2V/I2V gateway, its workers or 
   `fl2va` or legacy request gets a 422 there ([API](API.md#ref2va)).
   The worker decodes every video and audio reference with PyAV at admission (lengths, streams, channels,
   shape), so a bad reference is a 422 rather than a failed job.
+
+### T2V/I2V workers with SMD T2VA 4-step
+
+**2026-12-04, 18:14–19:46 UTC; stopped since.** For a verl renderer study, 23 two-GPU workers on the six H200
+nodes (Slurm 188–193) rendered `t2va` and `fl2va` with SMD's 4-step student instead of SMD-E 8-step, behind a
+private gateway. Kit and runbook: [t2va_smd4_workers/](t2va_smd4_workers/README.md); record
+`deployment/t2va-smd4-20261204/`.
+- **Adapter `smd-t2va-4step`.** `zjwfufu/SMD-MiniMax-H3-T2VA-4step` at `0600ee38` (`smd_lora.safetensors`, SHA-256
+  `c3c9a24d...`). SMD-E post-trains the 8-step sibling for visual diversity; there is no E at 4 steps.
+  - 4 forwards, the last at half size, shifts 12/3.
+  - I2V uses the base model's first-frame conditioning, as with SMD-E.
+- **Release `20261204-t2va-smd4-0ac1ca7c546e`.** The Ref2VA pool's res512 release with this profile added and
+  nothing else. Requests without `target.short_edge` render at 768, as in production.
+- **Workers.** The SMD-E fleet's settings: two H200s each, ports 18080–18083, Sol attention, gate off, async
+  publication.
+  - `launch.sh` first restores the T2V transformer from staging, since the 11-28 rollout deleted it (2.0–3.2 min
+    per node). All workers were ready within 9 minutes of submission.
+  - 048:18083 ran `smd-e-8step` for a parity check and was never routed.
+- **Gateway.** User units `h3-t2va-smd4-gateway` on 10.2.201.187:18082 run the release's `gateway.py` with the
+  production token. Its registry, state and pool are under `/home/jeff/sol-h3-h200/t2va-smd4-20261204/`. The main
+  pool excludes the nodes' ports 18080–18083.
+- **Engine parity.** On this release, SMD-E 8-step re-rendered 8 requests from the RL run's training.
+  - 4 MP4s were byte-identical to the training videos.
+  - The other 4 were at 37.9–42.1 dB PSNR with bit-identical audio, as for a same-hardware rerun.
+  - So the 4-step workers differ from the training renderer only by the adapter.
+- **Speed.** On 2,048 training requests: 0.68x SMD-E's generation time for the same request (median 35.4 s vs
+  51.2 s; T2V 0.69x, I2V 0.67x).
+  - Only the forwards halve. Text encoding, VAE decode, audio and muxing stay: about 20 s of the median request.
+- **Reward signal.** 256 GRPO groups from RL jobs 1376/1467, the run behind the served rewriter checkpoint, were
+  re-rendered and judged as in training.
+  - The group's update points the same way as under SMD-E in 84% of groups (chance 50%).
+  - Training's best rollout scores above its worst in 84%.
+  - Within-group Spearman is 0.39; the same videos judged twice give 0.87.
+  - The user kept this arm and stopped a 512-pixel one. The study is
+    `/home/jeff/rl-benchmarks/t2v-i2v-renderer-rank-1467-20261204/` on the verl host.
+- **Training on it** optimizes a proxy of SMD-E, which renders in production (songyang's service on 035/067). Only
+  an RL run would measure the cost.
+- **Back to Ref2VA** took 6 minutes with `restore_ref2va.sh`. It cancels the jobs, deletes the restored
+  transformer, resubmits the res512 workers, smoke-renders all 12 at 512 and 768, then admits them.
 
 ## Drain, stop, rollback
 

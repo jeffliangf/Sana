@@ -22,6 +22,23 @@
       "alpha": null,
       "reference": "SMD release sampling.json (8 steps, final_step_size_scale 0.5, shifts 12/3) and raw_sigma_grid in its tools/infer_minimax_h3.py; the delivery README: a drop-in for smd_lora.safetensors, rank and alpha 192 in the file metadata, base MiniMax-H3 939557dc (same weights as 42ed227e)"
     },
+    "smd-t2va-4step": {
+      "description": "SMD-MiniMax-H3-T2VA-4step: SMD's 4-step student for text-to-video and audio, the 4-step sibling of the 8-step student that SMD-E (smd-e-8step) post-trains for visual diversity; no E post-training exists at 4 steps. Trained for text-to-video; as with smd-e-8step, I2V uses the base model's first-frame conditioning",
+      "tasks": ["t2v", "i2v"],
+      "file": "SMD-MiniMax-H3-T2VA-4step/smd_lora.safetensors",
+      "source": {"repo": "zjwfufu/SMD-MiniMax-H3-T2VA-4step",
+                 "path": "smd_lora.safetensors",
+                 "revision": "0600ee3892c73174ffded6bfd2268efcbd3afb7c"},
+      "bytes": 1383677792,
+      "sha256": "c3c9a24d76eaa2a3baf7f2c50d05e89a9d9840ae04a69c4fc96a204b450b20ea",
+      "transformer_forwards": 4,
+      "video_shift": 12.0,
+      "audio_shift": 3.0,
+      "final_step_size_scale": 0.5,
+      "strength": 1.0,
+      "alpha": null,
+      "reference": "https://huggingface.co/zjwfufu/SMD-MiniMax-H3-T2VA-4step: sampling.json (4 steps, final_step_size_scale 0.5, shifts 12/3, condition_mode t2va, base 939557dc = 42ed227e weights); lora/adapter_config.json h3_peft_state_dict, rank and alpha 128, the same format as the 8-step release that smd-e-8step replaces"
+    },
     "smd-ref2va-8step": {
       "description": "SMD-MiniMax-H3-Ref2VA-8step: 8-step SMD student for reference-guided video and audio (image references), a LoRA on transformer_ref",
       "tasks": ["ref2va"],

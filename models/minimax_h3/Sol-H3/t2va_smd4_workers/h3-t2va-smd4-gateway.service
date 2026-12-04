@@ -1,0 +1,18 @@
+[Unit]
+Description=Private T2V/I2V gateway: SMD T2VA 4-step workers for the renderer rank-consistency study (2026-12-04)
+Requires=h3-t2va-smd4-gateway.socket
+After=h3-t2va-smd4-gateway.socket
+[Service]
+Type=simple
+Sockets=h3-t2va-smd4-gateway.socket
+WorkingDirectory=/home/jeff/sol-h3-h200/releases/20261204-t2va-smd4-0ac1ca7c546e/Sol-H3
+ExecStart=/home/jeff/sol-h3-h200/gateway-venv/bin/python /home/jeff/sol-h3-h200/releases/20261204-t2va-smd4-0ac1ca7c546e/Sol-H3/gateway.py --registry /home/jeff/sol-h3-h200/t2va-smd4-20261204/deployment --state-dir /home/jeff/sol-h3-h200/t2va-smd4-20261204/gateway --pool-file /home/jeff/sol-h3-h200/t2va-smd4-20261204/gateway/pool.json --token-file /home/jeff/sol-h3-h200/t2va-smd4-20261204/deployment/token --host 10.2.201.187 --port 18082 --fd 3 --max-body-mib 128
+Environment=PYTHONUNBUFFERED=1
+Environment=H3_EXPERIMENTAL_SHORT_EDGES=512,768
+UMask=0077
+Restart=always
+RestartSec=3
+TimeoutStopSec=45
+NoNewPrivileges=true
+[Install]
+WantedBy=default.target

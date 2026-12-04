@@ -35,10 +35,16 @@ image-to-video with stereo audio at 24 fps, in either request form:
 - The SGLang MiniMax-H3 form: `t2va` or `fl2va`, six aspect ratios or the first
   frame's own, 124–345 frames.
 
+**State on 2026-12-04, 19:52 UTC.** The six H200 nodes (002, 003, 005, 006, 023, 048) serve **`ref2va` only**:
+12 four-GPU workers with the SMD Ref2VA 4-step student and `sol_bsa` (Slurm 200–205). `t2va` and `fl2va` get a 422
+until T2V/I2V workers return. From 18:14 to 19:46 UTC the nodes ran T2V/I2V workers with the SMD T2VA 4-step
+student behind a private gateway, for a renderer study ([kit](t2va_smd4_workers/README.md)).
+- The states below are history. [DEPLOYMENT.md](DEPLOYMENT.md) has the current details.
+- The [Ref2VA worker kit](ref2va_workers/README.md) has the launch and rollback steps.
+
 **State on 2026-12-03.** The six H200 nodes (002, 003, 005, 006, 023, 048) serve **`ref2va` only**: 12 four-GPU
 SMD Ref2VA workers (Slurm 137–142) with `sol_bsa` sparse attention since 23:06 UTC. `t2va` and `fl2va` get a 422
-until SMD-E workers return. The states below are history: [DEPLOYMENT.md](DEPLOYMENT.md) has the current details,
-and the [Ref2VA worker kit](ref2va_workers/README.md) has the launch and rollback steps.
+until SMD-E workers return.
 
 **State on 2026-11-23.** Since 2026-11-21, 20 two-GPU H200 workers serve **SMD-H3 E** on five nodes:
 `dc02-gpu-{002,003,005,006,023}.internal.bigbeargpu.cloud`, Slurm jobs 102, 103,
@@ -366,6 +372,7 @@ was distilled for. The AdaLN precompute fixes the step schedule on the first req
 | `smd-ref2va-8step` | SMD-MiniMax-H3-Ref2VA-8step | 8 | 12/3 | last step x0.5; 512-pixel reference short edge; a worker with it serves `ref2va` (DEPLOYMENT.md, Ref2VA workers) |
 | `smd-ref2va-4step` | SMD-MiniMax-H3-Ref2VA-4step | 4 | 12/3 | the 4-step student of the same release; last step x0.5; 512-pixel reference short edge; H200 Ref2VA workers since 2026-12-04, judged below 8-step ([A/B report](evals/ref2va-smd4-vs-smd8-solbsa-20261204/README.md)) |
 | `smd-e-8step` | SMD-H3 E (`smd_h3_div16f_ck3`) | 8 | 12/3 | last step at half size (`final_step_size_scale` 0.5); production since 2026-11-21 |
+| `smd-t2va-4step` | SMD-MiniMax-H3-T2VA-4step | 4 | 12/3 | SMD's 4-step T2V student, sibling of the 8-step one E post-trains; last step x0.5; T2V/I2V study workers on 2026-12-04, 0.68x SMD-E's time ([kit](t2va_smd4_workers/README.md)) |
 
 **LoRA alpha.** The loader never guesses alpha. It reads, in order: per-layer `.alpha` tensors, then the file's
 `alpha` metadata, then the profile's `alpha`. FastVideo hybrid files use their rank. E embeds rank 192 and
@@ -373,7 +380,8 @@ alpha 192, so its update scale is 1.0.
 
 **SMD's shorter last step.** SMD samples 8 steps from 1 to 0, with the last step half as long as the others.
 - The pre-shift grid is 1, .867, .733, .6, .467, .333, .2, .067, 0. It comes from `raw_sigma_grid` in the SMD
-  release's `tools/infer_minimax_h3.py`. The 4-step Ref2VA student uses the same rule: 1, .714, .429, .143, 0.
+  release's `tools/infer_minimax_h3.py`. The 4-step students (Ref2VA and T2VA) use the same rule: 1, .714, .429,
+  .143, 0.
 - The grid is shifted per modality: 12 for video, 3 for audio.
 - `install_explicit_schedule` makes both schedulers use that grid whatever step count the pipeline asks for, as
   SMD's runner does.
@@ -438,6 +446,9 @@ Evidence is in `/home/jeff/sol-h3-h200/deployment/` on the cluster unless noted.
 | 2026-11-30 | All six nodes on Ref2VA at the user's request: 12 four-GPU workers on 48 GPUs (Slurm 110–115). `t2va` and `fl2va` get a 422 until SMD-E workers return. Worker outputs cleaned; Ref2VA reference videos and audio moved to `worker-outputs/` | `unified-ref2va-20261128/` (README, 2026-11-30), `worker-output-cleanup-20261130T2153Z/` |
 | 2026-12-03 | Worker disks cleaned daily at 03:30 UTC (`h3-disk-cleanup.timer`); uploaded inputs are deleted instead of moved. The first run freed about 44 GB per node | `disk-cleanup/` ([disk_cleanup/](disk_cleanup/README.md)) |
 | 2026-12-03 | Ref2VA workers on `sol_bsa` attention (Slurm 137–142) at the user's request. They replace the dense workers, which had run outside Slurm since NODE_FAILs on 12-01/02. On the 200-request Ref2VA eval, against the dense renders of the same exact requests: 0.63x the time, judged equal (50.5% [45.1, 56.0]), but a different video for the same seed (median PSNR 19 dB) | `ref2va-solbsa-20261203/`, [A/B report](evals/ref2va-solbsa-vs-dense-20261203/README.md) |
+| 2026-12-04 | Ref2VA workers on the SMD Ref2VA 4-step student (Slurm 143–148), still `sol_bsa`, at the user's request. On the 200-request Ref2VA eval: 0.58x the 8-step time, but judged worse (39.1% [33.5, 44.9]) | `ref2va-smd4-solbsa-20261204/`, [A/B report](evals/ref2va-smd4-vs-smd8-solbsa-20261204/README.md) |
+| 2026-12-04 | From 03:25 UTC the Ref2VA workers run release `20261204-ref2va-res512-edf374807804` (Slurm 150–155): the same renderer plus opt-in 512-pixel output for a private gateway. The main gateway still accepts only 768. The code changes are not in this repository | `editing-lowres512-20261204/` |
+| 2026-12-04 | T2V/I2V renderer study, 18:14–19:46 UTC: 23 two-GPU workers with the SMD T2VA 4-step student (`smd-t2va-4step`, Slurm 188–193) behind a private gateway. 0.68x SMD-E's generation time; the GRPO update of 256 RL groups pointed the same way as under SMD-E in 84%. The nodes then went back to the Ref2VA workers (Slurm 200–205), admitted at 19:52 UTC after a fresh smoke render | `t2va-smd4-20261204/`, [kit](t2va_smd4_workers/README.md) |
 
 ## Validation
 
