@@ -430,6 +430,7 @@ Evidence is in `/home/jeff/sol-h3-h200/deployment/` on the cluster unless noted.
 | 2026-11-26 | The three SMD-E H100 workers were restarted (GMI Slurm 1461/1462) and admitted at the user's request, although they render different videos for the same seed: 27 workers on 60 GPUs. `h100-routed-jobs.json` lists their jobs | GMI cluster: `deployment/smd-e-h100-20261123/` |
 | 2026-11-28 | One gateway serves both checkpoints: `t2va`/`fl2va` on 8 SMD-E workers (002, 003; Slurm 102, 103) and `ref2va` on 8 four-GPU SMD Ref2VA workers (005, 006, 023, 048; Slurm 110–113; dense attention, weights sharded). The gateway routes by task and takes bodies of up to 128 MiB; the H100 SMD-E workers and the separate GMI Ref2VA gateway stopped. On the same requests the H200 Ref2VA workers render what the 4xH100 ones did (4 of 9 MP4s identical, the rest differ only in x264 GOPs) | `unified-ref2va-20261128/` |
 | 2026-11-30 | All six nodes on Ref2VA at the user's request: 12 four-GPU workers on 48 GPUs (Slurm 110–115). `t2va` and `fl2va` get a 422 until SMD-E workers return. Worker outputs cleaned; Ref2VA reference videos and audio moved to `worker-outputs/` | `unified-ref2va-20261128/` (README, 2026-11-30), `worker-output-cleanup-20261130T2153Z/` |
+| 2026-12-03 | Worker disks cleaned daily at 03:30 UTC (`h3-disk-cleanup.timer`); uploaded inputs are deleted instead of moved. The first run freed about 44 GB per node | `disk-cleanup/` ([disk_cleanup/](disk_cleanup/README.md)) |
 
 ## Validation
 

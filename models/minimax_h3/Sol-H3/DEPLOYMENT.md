@@ -6,6 +6,10 @@ adapter** service: SMD-H3 E since 2026-11-21, the four-step FastH3 adapter befor
 the launchers in this directory. It does not use the separate SGLang deployment
 instructions at the repository root.
 
+**State on 2026-12-03.** Worker disks are cleaned automatically every day at 03:30 UTC, and uploaded inputs are
+now deleted instead of moved ([Capacity](#capacity-retention-and-incident-response)). Slurm marked all six worker
+jobs (110-115) NODE_FAIL on 12-01/02; the workers kept serving, but Slurm lists the nodes as idle.
+
 **State on 2026-11-30.** All six H200 nodes serve **`ref2va` only**: 12 four-GPU SMD Ref2VA workers on
 002/003/005/006/023/048 (Slurm 114/115/111/112/113/110), 48 GPUs.
 - The user asked for this on 2026-11-30, after the joint RL run (GMI job 1548) ended.
@@ -486,8 +490,8 @@ measured MP4 sizes for output growth:
 `daily output bytes = successful jobs/day × mean MP4 bytes`
 
 Each local worker accumulates its share; the gateway accumulates the whole fleet.
-More GPUs can fill the archive faster. **No automatic result expiry or log
-rotation is installed by these changes.** Keep the present indefinite-download
+More GPUs can fill the archive faster. **No automatic expiry of the gateway archive and no log
+rotation is installed** (worker disks are cleaned daily, below). Keep the present indefinite-download
 contract until a retention policy is agreed. A future log rotation policy should
 bound total log bytes and avoid deleting evidence for an active incident.
 
@@ -496,17 +500,23 @@ about 1.05–1.1 GB/h of MP4s and first frames, about 25 GB a day. Workers refus
 507 below 20 GiB (21.5 GB) free, so a node with 112 GB free lasts about 3.5 days of that load.
 `/var/tmp/jeff-h3-base-fl2va` (145 GB per node) belongs to another project; leave it alone.
 
-**Worker cleanup.** `cleanup.py` in the `deployment/worker-output-cleanup-*/` records frees a
-node without losing a file that exists only there:
-- It deletes a worker MP4 only when the gateway archived it with the same SHA-256 and size.
-- It moves first frames and direct-job MP4s to `worker-outputs/<host>/<port>/` on shared storage,
-  checking each copy's SHA-256, and writes a manifest.
-- It keeps unsettled jobs, gateway-pending jobs and anything newer than 2 hours.
-
-Run it with `--apply` inside each node's allocation (`srun --jobid=<job> --overlap`), one node at
-a time, then `verify.py`. On 2026-11-23 it took about 53 s per node. No job failed during any run
-(2026-11-11, 11-18, twice on 11-21, 11-23), including under live RL load. It deletes files, so
-run it only with the deployment owner's approval.
+**Worker cleanup, daily since 2026-12-03.** The deployment owner approved an unattended daily run
+and chose to delete uploaded inputs rather than move them to shared storage (`/home` was 90% full).
+Under Ref2VA load the inputs were about 72% of what a worker writes, about 16 GB per node per day in
+all. [`disk_cleanup/`](disk_cleanup/README.md) holds the code, the units and the operating notes;
+the live copy is `deployment/disk-cleanup/` on the gateway VM.
+- `h3-disk-cleanup.timer` runs `run.sh apply` at 03:30 UTC. `run.sh` runs `cleanup.py` on every
+  node in its `NODES` list at once, through Slurm: inside our job on the node (`srun --overlap`),
+  or as a short CPU-only job when Slurm has none.
+- It deletes a worker MP4 only when the gateway archived it with the same SHA-256 and size. A video
+  that exists only on the worker is moved to `worker-outputs/<host>/<port>/`.
+- It deletes uploaded inputs (`<id>.keyframe<N>.<ext>`) and keeps job records.
+- It skips unsettled jobs, gateway-pending jobs and anything newer than 2 hours, then re-checks a
+  sample. Each run writes `runs/<UTC>-<mode>/` and one line per node in `actions.log`.
+- The first run, 2026-12-03 22:05 UTC under live traffic, took 5 s per node and freed about 44 GB
+  on each: 64-66 GB to 109-110 GB free (048: 78 to 122). No error, no spot-check problem.
+- Until then the cleanup was manual (2026-11-11 to 11-30, records `deployment/worker-output-cleanup-*/`),
+  and inputs were moved to `worker-outputs/`. No job failed during any run.
 
 Before sustained traffic, monitor free bytes, inodes, quota, and filesystem errors
 on both the gateway and every GPU node. A starting alert policy is free space

@@ -1,0 +1,9 @@
+[Unit]
+Description=Sol-H3 worker disk cleanup on every H200 node (see /home/jeff/sol-h3-h200/deployment/disk-cleanup/README.md)
+# ~/.config/systemd/user is on the shared /home; run only on the gateway host.
+ConditionHost=VM-187-Konsttech
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /home/jeff/sol-h3-h200/deployment/disk-cleanup/run.sh apply
+TimeoutStartSec=1h
